@@ -8,9 +8,13 @@ import io.github.axyom.openwigagent.RichLayout.Line;
 import io.github.axyom.openwigagent.RichLayout.Run;
 import io.github.axyom.openwigagent.Transcript.Entry;
 import io.github.axyom.openwigagent.Transcript.Kind;
+import java.awt.Desktop;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -18,7 +22,7 @@ import java.util.Map;
  * replies (Markdown: headings, lists, quotes, code) in bubbles on the left, tool calls as one compact line each,
  * status lines centred. Newest at the bottom; it follows new text unless the user scrolled up. Smooth wheel
  * scrolling, drag the bar on the right; drag over text to select it (double click: a word, triple: a message),
- * Ctrl+C copies, Ctrl+A selects everything, Escape clears.
+ * Ctrl+C copies, Ctrl+A selects everything, Escape clears. A click on a link opens it in the default browser.
  */
 final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
     private static final double PAD = 8, GAP = 6, BUBBLE_X = 9, BUBBLE_Y = 6, RADIUS = 7, BAR = 5; // layout units
@@ -42,6 +46,8 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
     private Entry anchorEntry, focusEntry;
     private int anchorOffset, focusOffset;
     private boolean selecting, onBar, animating;
+    private String pressedLink;      // the link a click went down on: opened on release, unless it became a drag
+    private double pressX, pressY;
 
     /** One entry laid out at one width, and where it is (content coordinates, pixels). */
     private static final class Item {
@@ -76,7 +82,7 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
 
     // ---- theme ----------------------------------------------------------------------------------------------------
 
-    private int text, subtle, link, userFill, userStroke, agentFill, chip, codeFill, quoteBar, rule, error,
+    private int text, subtle, link, userFill, userStroke, agentFill, chip, codeFill, quoteBar, rule, tableHead, error,
             selection, selectionIdle, bar, barActive;
 
     private boolean theme() {
@@ -103,6 +109,7 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
         codeFill = 0x4C000000;           // code blocks
         quoteBar = alpha(text, 0.35);
         rule = alpha(text, 0.25);
+        tableHead = alpha(text, 0.08);
         error = colour("Error Text", 0xC8FF3232);
         selection = alpha(hitech, 0.42);
         selectionIdle = alpha(text, 0.22);
@@ -197,6 +204,7 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
             switch (b.kind()) {
                 case RichLayout.CODE_BOX -> c.fillRoundRect(b.x(), b.y(), b.w(), b.h(), 4 * u, codeFill);
                 case RichLayout.QUOTE_BAR -> c.fillRect(b.x(), b.y(), b.w(), b.h(), quoteBar);
+                case RichLayout.TABLE_HEAD -> c.fillRect(b.x(), b.y(), b.w(), b.h(), tableHead);
                 default -> c.fillRect(b.x(), b.y(), b.w(), b.h(), rule);
             }
         }
@@ -217,9 +225,9 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
                     c.fillRoundRect(r.x() - 2 * u, line.y + 0.5 * u, r.w() + 4 * u, line.h - u, 3 * u, chip);
                 }
                 c.font(fonts[r.role()]);
-                int colour = (r.style() & Markdown.LINK) != 0 ? link : ink;
-                c.text(r.x(), base, r.text(), colour);
-                if ((r.style() & Markdown.LINK) != 0) c.fillRect(r.x(), base + 1.5 * u, r.w(), Math.max(1, u * 0.8), alpha(link, 0.7));
+                boolean linked = r.url() != null;
+                c.text(r.x(), base, r.text(), linked ? link : ink);
+                if (linked) c.fillRect(r.x(), base + 1.5 * u, r.w(), Math.max(1, u * 0.8), alpha(link, 0.7));
             }
         }
         c.restore();
@@ -378,6 +386,7 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
         for (Entry e : transcript.entries()) {
             Item item = items.get(e);
             if (item == null || cy < item.y || cy > item.y + item.h) continue;
+            if (item.layout.linkAt(x - item.tx, cy - item.ty) != null) return Cursor.HAND;
             return item.layout.overText(x - item.tx, cy - item.ty) ? Cursor.TEXT : Cursor.POINTER;
         }
         return Cursor.POINTER;
@@ -425,6 +434,11 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
         if (at == null) { clearSelection(); repaint(); return; }
         Entry e = (Entry) at[0];
         int offset = (Integer) at[1];
+        Item pressed = items.get(e);
+        pressedLink = clicks == 1 && (modifiers & SHIFT) == 0
+                ? pressed.layout.linkAt(x - pressed.tx, y + scroll - pressed.ty) : null;
+        pressX = x;
+        pressY = y;
         if ((modifiers & SHIFT) != 0 && anchorEntry != null) {
             focusEntry = e;
             focusOffset = offset;
@@ -455,6 +469,7 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
             return;
         }
         if (!selecting) return;
+        if (pressedLink != null && Math.hypot(x - pressX, y - pressY) > 4 * unit()) pressedLink = null; // a drag
         if (y < 0) scrollTo(target + y * 0.5, false);             // dragged above: scroll up
         else if (y > height()) scrollTo(target + (y - height()) * 0.5, false);
         Object[] at = hit(x, Math.max(0, Math.min(height(), y)) + scroll);
@@ -469,6 +484,38 @@ final class TranscriptView extends PaintedWidget implements RichLayout.Metrics {
     protected void release(double x, double y) {
         selecting = false;
         if (onBar) { onBar = false; repaint(); }
+        String url = pressedLink;
+        pressedLink = null;
+        if (url != null) open(url);
+    }
+
+    /** Opens a web or mail link in the default browser or mail app, off the UI thread (it can take a moment). */
+    private static void open(String url) {
+        URI uri;
+        try {
+            uri = new URI(url);
+        } catch (URISyntaxException e) {
+            return;
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (!scheme.equals("http") && !scheme.equals("https") && !scheme.equals("mailto")) return; // not files, not apps
+        com.bitwig.flt.app.Hvv.mEL().Anf("Opening " + url); // Bitwig's on-screen notification
+        Thread opener = new Thread(() -> {
+            try {
+                if (System.getProperty("os.name", "").startsWith("Windows")) {
+                    // Windows' own URL handler: the default browser or mail app, without starting AWT in Bitwig
+                    new ProcessBuilder("rundll32", "url.dll,FileProtocolHandler", uri.toASCIIString()).start();
+                } else if (scheme.equals("mailto")) {
+                    Desktop.getDesktop().mail(uri);
+                } else {
+                    Desktop.getDesktop().browse(uri);
+                }
+            } catch (Exception | LinkageError ex) {
+                System.err.println("openwig-agent: could not open " + url + ": " + ex);
+            }
+        }, "openwig-agent link");
+        opener.setDaemon(true);
+        opener.start();
     }
 
     @Override
