@@ -16,6 +16,7 @@ import json
 import re
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -101,9 +102,25 @@ def finished_manifest(source: dict, hooks: dict) -> dict:
     return {k: manifest[k] for k in order if k in manifest} | {k: v for k, v in manifest.items() if k not in order}
 
 
-def build_mod(here: Path, work: Path, out: Path, deps: tuple[Path, ...] = (), package: bool = False) -> None:
+def merge_jar(jar: Path, classes: Path) -> None:
+    """A library jar's classes into classes (so into helper.jar, the one jar Patchbay puts on Bitwig's classpath).
+    Leaves out its module-info, manifest and signatures: helper.jar is a plain classpath jar."""
+    with zipfile.ZipFile(jar) as z:
+        for name in z.namelist():
+            if name.endswith("/") or name.endswith("module-info.class") or name.startswith("META-INF/"):
+                continue
+            dest = classes / name
+            if dest.exists():
+                raise SystemExit(f"{jar.name}: {name} is already in helper.jar")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(z.read(name))
+
+
+def build_mod(here: Path, work: Path, out: Path, deps: tuple[Path, ...] = (), package: bool = False,
+              libs: tuple[Path, ...] = ()) -> None:
     """Steps 1-8 for the mod in here: compile against Bitwig, the kit and deps (other mods' helper jars), finish,
-    write helper.jar and the finished mod.json to out, plus README.md and, with package, the package/ folder."""
+    write helper.jar and the finished mod.json to out, plus README.md and, with package, the package/ folder.
+    libs are library jars the mod bundles: compiled against, then merged into helper.jar."""
     shutil.rmtree(work, ignore_errors=True)
     shutil.rmtree(out, ignore_errors=True)
     classes = work / "classes"
@@ -112,11 +129,13 @@ def build_mod(here: Path, work: Path, out: Path, deps: tuple[Path, ...] = (), pa
     if not COMPILE_JAR.exists():
         print(run(JDK / "java", "-jar", KIT / "bml-modkit.jar", "compile-jar", BITWIG_JAR, COMPILE_JAR).strip())
     sources = sorted((here / "src").rglob("*.java"))
-    classpath = ";".join(map(str, [COMPILE_JAR, LIBS_JAR, KIT / "bml-api.jar", *deps]))
+    classpath = ";".join(map(str, [COMPILE_JAR, LIBS_JAR, KIT / "bml-api.jar", *deps, *libs]))
     run(JDK / "javac", "--release", "21", "-proc:none", "-encoding", "UTF-8", "-implicit:none",
         "-sourcepath", here / "src", "-cp", classpath, "-d", classes, *sources)
     print(run(JDK / "java", "-jar", KIT / "bml-modkit.jar", "finish", classes, work / "hooks.json",
-              BITWIG_JAR, LIBS_JAR, *deps).strip().splitlines()[-1])
+              BITWIG_JAR, LIBS_JAR, *deps, *libs).strip().splitlines()[-1])
+    for jar in libs:
+        merge_jar(jar, classes)
     for extra in (here / "src").rglob("*"):
         if extra.is_file() and extra.suffix != ".java":
             dest = classes / extra.relative_to(here / "src")

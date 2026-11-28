@@ -35,7 +35,7 @@ final class Agent {
             "Call bitwig_methods first to see what you can do, then bitwig_call to do it.",
             "To make a Bitwig mod (a change to Bitwig itself): read mod_docs (writing.md, mods.md), write the files with",
             "mod_write_file, run mod_build until it prints PREPARE_OK, then mod_install. Tell the user to restart Bitwig.",
-            "Keep replies short: one or two sentences, plain text, no Markdown.");
+            "Keep replies short. The panel renders Markdown (headings, lists, tables, links, code), so use it when it helps.");
 
     private final Path dir;
     private final View view;
