@@ -15,6 +15,12 @@ public final class OpenwigHooks {
           method = "main([Ljava/lang/String;)V", at = At.ENTRY)
     public static void startBridge() {
         try {
+            // Before the servers: until the token is loaded both refuse every client.
+            MOD.log("access token in " + OpenwigAuth.init(MOD.resource("auth")) + " (clients send it; see README)");
+        } catch (Throwable t) {
+            MOD.log("cannot load or create the access token: both servers will refuse all clients", t);
+        }
+        try {
             Bootstrap.start();
             MOD.log("bridge starting on 127.0.0.1:" + Bootstrap.port());
         } catch (Throwable t) {
@@ -22,6 +28,7 @@ public final class OpenwigHooks {
         }
         try {
             ModTools.register(new ModBuilder(MOD.resource("workspace"), MOD.resource("ecj")));
+            MOD.log("mod tools " + (ModTools.enabled() ? "on" : "off (Settings, Mods, OpenWig Bridge)"));
         } catch (Throwable t) {
             MOD.log("mod tools unavailable", t);
         }

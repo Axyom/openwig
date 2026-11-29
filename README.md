@@ -16,7 +16,7 @@ openwig is a mod for the Patchbay mod loader (`mods/openwig`). Inside Bitwig it 
   routing, transport, export and render. Each edit is one undo step.
 - **mod tools** on the same server (`mod_docs`, `mod_write_file`, `mod_read_file`,
   `mod_build`, `mod_install`): the client can write, build and install new Patchbay mods,
-  with Bitwig's own Java and a bundled Eclipse compiler.
+  with Bitwig's own Java and a bundled Eclipse compiler. Off by default (see below).
 - a local JSON-RPC bridge (`127.0.0.1:7778`), the same methods without MCP.
 
 Early alpha. Free and open source (GPL-3.0).
@@ -24,7 +24,8 @@ Early alpha. Free and open source (GPL-3.0).
 ## Requirements
 
 - Bitwig Studio **6.1.7**, Windows x64 (the mod is built against that exact version).
-- Patchbay Mod Loader **0.36.0-dev.17** (BML).
+- Patchbay Mod Loader **0.36.0-dev.17** (BML), with its Framework: Settings mod
+  (`preferences-composition-framework`, shipped with Patchbay) ticked.
 
 ## Install
 
@@ -33,17 +34,38 @@ Early alpha. Free and open source (GPL-3.0).
 2. In Patchbay, go to **Mods**, click **Add Mod...** and pick the ZIP.
 3. Start Bitwig through Patchbay.
 
-## Use with Claude, ChatGPT or any MCP client
+## Use with Claude, Codex or any MCP client
 
-With Bitwig running, Claude Code:
+Both servers need an access token, created at the mod's first start in
+`%LOCALAPPDATA%\BML\mods\openwig\auth\token.txt` (readable only by you, kept across
+restarts; delete it and restart Bitwig for a new one). With Bitwig running, in PowerShell:
 
+```powershell
+$t = (Get-Content "$env:LOCALAPPDATA\BML\mods\openwig\auth\token.txt").Trim()
+
+# Claude Code
+claude mcp add -s user --transport http openwig http://127.0.0.1:7779/mcp --header "Authorization: Bearer $t"
+
+# Codex
+setx OPENWIG_TOKEN $t      # then open a new terminal
+codex mcp add openwig --url http://127.0.0.1:7779/mcp --bearer-token-env-var OPENWIG_TOKEN
 ```
-claude mcp add -s user --transport http openwig http://127.0.0.1:7779/mcp
-```
 
-Claude Desktop: Settings, Connectors, add a custom connector with that URL. Other clients:
-add an MCP server with the Streamable HTTP transport and that URL. The server only accepts
-local connections.
+Claude Desktop: its custom connectors run from Anthropic's servers and can't reach
+`127.0.0.1`; add openwig to `claude_desktop_config.json` through `mcp-remote` instead
+(`mods/openwig/README.md` has the entry). ChatGPT's connectors also run from OpenAI's
+servers and can't send a token header, so ChatGPT on the web can't connect. Other local
+clients: Streamable HTTP, that URL and the header `Authorization: Bearer <token>`; one
+that takes only a URL can use `http://127.0.0.1:7779/mcp?token=<token>` (the secret is
+then stored in the URL, so prefer the header).
+
+**Mod tools** let the client run code it wrote inside Bitwig, so they are off until you
+tick **Settings, Mods, OpenWig Bridge, Mod tools** in Bitwig.
+
+**Security model:** local connections only (`127.0.0.1`), a token on every MCP request
+and on the first frame of the 7778 bridge, `Host` and browser `Origin` limited to this
+server's own address, and the mod tools behind their own opt-in. Anyone with the token
+can edit, save and render your projects: keep it like a password.
 
 ## Build from source
 

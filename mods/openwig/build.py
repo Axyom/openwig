@@ -101,9 +101,9 @@ def finished_manifest(source: dict, hooks: dict) -> dict:
     return {k: manifest[k] for k in order if k in manifest} | {k: v for k, v in manifest.items() if k not in order}
 
 
-def build_mod(here: Path, work: Path, out: Path) -> None:
-    """Steps 1-8 for the mod in here: compile against Bitwig and the kit, finish, write helper.jar and the
-    finished mod.json to out, plus README.md and the package/ folder (the mod's resources)."""
+def build_mod(here: Path, work: Path, out: Path, deps: tuple[Path, ...] = ()) -> None:
+    """Steps 1-8 for the mod in here: compile against Bitwig, the kit and deps (the helper jars of the frameworks
+    it uses), finish, write helper.jar and the finished mod.json to out, plus README.md and the package/ folder."""
     shutil.rmtree(work, ignore_errors=True)
     shutil.rmtree(out, ignore_errors=True)
     classes = work / "classes"
@@ -112,11 +112,11 @@ def build_mod(here: Path, work: Path, out: Path) -> None:
     if not COMPILE_JAR.exists():
         print(run(JDK / "java", "-jar", KIT / "bml-modkit.jar", "compile-jar", BITWIG_JAR, COMPILE_JAR).strip())
     sources = sorted((here / "src").rglob("*.java"))
-    classpath = ";".join(map(str, [COMPILE_JAR, LIBS_JAR, KIT / "bml-api.jar"]))
+    classpath = ";".join(map(str, [COMPILE_JAR, LIBS_JAR, KIT / "bml-api.jar", *deps]))
     run(JDK / "javac", "--release", "21", "-proc:none", "-encoding", "UTF-8", "-implicit:none",
         "-sourcepath", here / "src", "-cp", classpath, "-d", classes, *sources)
     print(run(JDK / "java", "-jar", KIT / "bml-modkit.jar", "finish", classes, work / "hooks.json",
-              BITWIG_JAR, LIBS_JAR).strip().splitlines()[-1])
+              BITWIG_JAR, LIBS_JAR, *deps).strip().splitlines()[-1])
     for extra in (here / "src").rglob("*"):
         if extra.is_file() and extra.suffix != ".java":
             dest = classes / extra.relative_to(here / "src")
@@ -132,8 +132,11 @@ def build_mod(here: Path, work: Path, out: Path) -> None:
     print(f"built {out}: {len(hooks.get('hooks', []))} hook(s), {len(hooks.get('access', []))} opened member(s)")
 
 
+FRAMEWORKS = ["preferences-composition-framework"]  # build.json classpath_mods; the mod requires them
+
+
 def build() -> None:
-    build_mod(HERE, WORK, OUT)
+    build_mod(HERE, WORK, OUT, tuple(BML / "mods" / f / "helper.jar" for f in FRAMEWORKS))
 
 
 LOADER_COPY = REPO / "scratch" / "patchbay-check"
@@ -165,6 +168,9 @@ def offline_check(mods_root: Path) -> None:
 
 
 def check() -> None:
+    for name in FRAMEWORKS:  # the check prepares the mod with the frameworks it requires
+        shutil.rmtree(CHECK / name, ignore_errors=True)
+        shutil.copytree(BML / "mods" / name, CHECK / name)
     offline_check(CHECK)
 
 

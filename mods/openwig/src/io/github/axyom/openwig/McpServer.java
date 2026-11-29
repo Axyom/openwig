@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -28,11 +28,13 @@ import org.json.JSONObject;
 public final class McpServer {
     static final String PATH = "/mcp";
     static final List<String> PROTOCOLS = List.of("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05");
+    static final String VERSION = "0.2.0"; // keep equal to mod.version in mods/openwig/mod.json
     private static final int MAX_BODY = 4 * 1024 * 1024;
     private static final JSONArray BUILT_IN = builtInTools();
     private static final Object BRIDGE = new Object(); // bridge tools run one at a time, as before
     private static final List<JSONObject> EXTRA_TOOLS = new CopyOnWriteArrayList<>();
     private static final Map<String, Function<JSONObject, JSONObject>> EXTRA = new ConcurrentHashMap<>();
+    private static final Map<String, BooleanSupplier> SHOWN = new ConcurrentHashMap<>(); // tools listed only while true
     private static JSONObject catalog;
 
     private McpServer() {}
@@ -51,10 +53,21 @@ public final class McpServer {
      * several at once when a client calls tools in parallel. A name already taken is refused.
      */
     public static synchronized void addTool(JSONObject tool, Function<JSONObject, JSONObject> handler) {
+        addTool(tool, handler, () -> true);
+    }
+
+    /** As {@link #addTool(JSONObject, Function)}, but the tool is listed and callable only while {@code shown} is true. */
+    static synchronized void addTool(JSONObject tool, Function<JSONObject, JSONObject> handler, BooleanSupplier shown) {
         String name = tool.getString("name");
         if (EXTRA.containsKey(name) || builtIn(name)) throw new IllegalArgumentException("tool name taken: " + name);
         EXTRA.put(name, handler);
+        SHOWN.put(name, shown);
         EXTRA_TOOLS.add(tool);
+    }
+
+    private static boolean shown(String name) {
+        BooleanSupplier shown = SHOWN.get(name);
+        return shown != null && shown.getAsBoolean();
     }
 
     private static boolean builtIn(String name) {
@@ -75,9 +88,19 @@ public final class McpServer {
 
     private static void exchange(HttpExchange http) throws IOException {
         try (http) {
-            // Local only: refuse pages from other sites (DNS rebinding) via their Origin header.
+            // Local only. Host must name this server (DNS rebinding); a browser page may only call from this
+            // exact origin (any other site, another localhost port, or "null" is refused); then the token.
+            String host = http.getRequestHeaders().getFirst("Host");
+            if (host == null || !ownAuthority(host)) { reply(http, 403, error(null, -32600, "bad Host header")); return; }
             String origin = http.getRequestHeaders().getFirst("Origin");
-            if (origin != null && !localOrigin(origin)) { reply(http, 403, null); return; }
+            if (origin != null && !origin.equals("http://127.0.0.1:" + port()) && !origin.equals("http://localhost:" + port())) {
+                reply(http, 403, error(null, -32600, "origin not allowed")); return;
+            }
+            if (!OpenwigAuth.matches(token(http))) {
+                http.getResponseHeaders().set("WWW-Authenticate", "Bearer realm=\"openwig\"");
+                reply(http, 401, error(null, -32001, "missing or wrong openwig token (see the mod's README: auth/token.txt)"));
+                return;
+            }
             switch (http.getRequestMethod()) {
                 case "POST" -> post(http);
                 case "DELETE" -> reply(http, 200, null);           // session end: nothing to free
@@ -88,13 +111,26 @@ public final class McpServer {
         }
     }
 
-    private static boolean localOrigin(String origin) {
-        try {
-            String host = URI.create(origin).getHost();
-            return host != null && (host.equals("127.0.0.1") || host.equals("localhost") || host.equals("[::1]") || host.equals("::1"));
-        } catch (IllegalArgumentException invalid) {
-            return false;
+    private static boolean ownAuthority(String host) {
+        String h = host.trim().toLowerCase(java.util.Locale.ROOT);
+        return h.equals("127.0.0.1:" + port()) || h.equals("localhost:" + port());
+    }
+
+    /**
+     * The token from {@code Authorization: Bearer <token>}, else from the URL's {@code token} query parameter
+     * (for clients that take only a URL; the URL then holds the secret, so prefer the header).
+     */
+    private static String token(HttpExchange http) {
+        String auth = http.getRequestHeaders().getFirst("Authorization");
+        if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)) return auth.substring(7).trim();
+        String query = http.getRequestURI().getRawQuery();
+        if (query == null) return null;
+        for (String pair : query.split("&")) {
+            if (!pair.startsWith("token=")) continue;
+            try { return java.net.URLDecoder.decode(pair.substring(6), StandardCharsets.UTF_8); }
+            catch (IllegalArgumentException malformed) { return null; }
         }
+        return null;
     }
 
     private static void post(HttpExchange http) throws IOException {
@@ -132,10 +168,12 @@ public final class McpServer {
                     yield result(id, new JSONObject()
                             .put("protocolVersion", version)
                             .put("capabilities", new JSONObject().put("tools", new JSONObject()))
-                            .put("serverInfo", new JSONObject().put("name", "openwig").put("version", "0.1.0-dev.1"))
+                            .put("serverInfo", new JSONObject().put("name", "openwig").put("version", VERSION))
                             .put("instructions", "Controls the open Bitwig Studio project through OpenWig's bridge. "
                                     + "Call bitwig_methods first to see what can be done, then bitwig_call with a method and its params. "
-                                    + "Edits apply to the selected project immediately, each as one undo step in Bitwig."));
+                                    + "Edits apply to the selected project immediately, each as one undo step in Bitwig."
+                                    + (shown("mod_docs")
+                                        ? " The mod_* tools write, build and install Patchbay mods; start with mod_docs." : "")));
                 }
                 case "ping" -> result(id, new JSONObject());
                 case "tools/list" -> result(id, new JSONObject().put("tools", tools()));
@@ -150,7 +188,7 @@ public final class McpServer {
     private static JSONArray tools() {
         JSONArray all = new JSONArray();
         BUILT_IN.forEach(all::put);
-        EXTRA_TOOLS.forEach(all::put);
+        for (JSONObject t : EXTRA_TOOLS) if (shown(t.getString("name"))) all.put(t);
         return all;
     }
 
@@ -187,7 +225,8 @@ public final class McpServer {
         if (args == null) args = new JSONObject();
         try {
             Function<JSONObject, JSONObject> extra = EXTRA.get(name);
-            if (extra != null) return extra.apply(args);
+            if (extra != null) return shown(name) ? extra.apply(args)
+                    : text(name + " is turned off (Bitwig Settings, Mods, OpenWig Bridge: Mod tools)", true);
             synchronized (BRIDGE) {
                 return switch (name) {
                     case "bitwig_methods" -> text(methods(args.optString("area", "")), false);
