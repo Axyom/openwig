@@ -1,4 +1,4 @@
-package io.github.axyom.openwigagent;
+package io.github.axyom.openwig;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import bml.api.Bml;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,21 +23,22 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Builds and installs mods the agent writes, with nothing but Bitwig's own Java: the bundled Eclipse compiler
+ * Builds and installs mods an MCP client writes through the mod_* tools, with nothing but Bitwig's own Java: the bundled Eclipse compiler
  * (Bitwig's Java has no javac), Patchbay's mod kit, and Patchbay's preparer run on a private copy of the loader
  * (so the runtime a running Bitwig uses is never touched). The steps follow Patchbay's docs/sdk/building.md.
  *
- * <p>Workspace: {@code <agent data>/mods/<mod-id>/} with mod.json, optional build.json, src/, README.md and
- * package/. Output: {@code <agent data>/out/<mod-id>/}. Install copies the output to {@code <Patchbay>/mods/<mod-id>}.
+ * <p>Workspace: {@code <workspace>/mods/<mod-id>/} with mod.json, optional build.json, src/, README.md and
+ * package/. Output: {@code <workspace>/out/<mod-id>/}. Install copies the output to {@code <Patchbay>/mods/<mod-id>}.
  */
 final class ModBuilder {
     private static final Pattern ID = Pattern.compile("^[a-z][a-z0-9-]{1,40}$");
-    private static final String MARKER = ".openwig-agent-generated"; // only folders with this marker may be replaced
-    private static final Set<String> RESERVED = Set.of("openwig", "openwig-agent");
+    private static final String MARKER = ".openwig-generated"; // only folders with this marker may be replaced
+    private static final String OLD_MARKER = ".openwig-agent-generated"; // written by the former openwig-agent mod
+    private static final Set<String> RESERVED = Set.of("openwig");
     private static final Pattern CLASS_IN_DESCRIPTOR = Pattern.compile("L([^;]+);");
     private static final Pattern SWIDTAG = Pattern.compile("^Bitwig Studio (\\d+\\.\\d+\\.\\d+)\\.swidtag$");
 
-    private final Path data;      // the agent mod's data folder
+    private final Path data;      // the workspace: this mod's data folder
     private final Path ecj;       // the bundled Eclipse compiler
     private final Path bml;       // the Patchbay install
     private final Path installed; // Patchbay's mods folder
@@ -122,11 +124,13 @@ final class ModBuilder {
         return Files.readString(dir.resolve(name), StandardCharsets.UTF_8);
     }
 
-    /** The mod's workspace folder (absolute), once the id is valid and the agent's to use. */
+    /** The mod's workspace folder (absolute), once the id is valid and the mod tools may use it. */
     private Path workspace(String modId) {
         if (!ID.matcher(modId).matches()) throw new IllegalArgumentException("mod id: lowercase letters, digits and -, e.g. hello-mod");
-        if (RESERVED.contains(modId) || Files.exists(installed.resolve(modId)) && !Files.exists(installed.resolve(modId).resolve(MARKER)))
-            throw new IllegalArgumentException("mod id " + modId + " belongs to an installed mod the agent did not make");
+        Path target = installed.resolve(modId);
+        if (RESERVED.contains(modId) || Files.exists(target)
+                && !Files.exists(target.resolve(MARKER)) && !Files.exists(target.resolve(OLD_MARKER)))
+            throw new IllegalArgumentException("mod id " + modId + " belongs to an installed mod not made with the mod tools");
         return data.resolve("mods").resolve(modId).toAbsolutePath().normalize();
     }
 
@@ -247,8 +251,8 @@ final class ModBuilder {
         Path target = installed.resolve(modId);
         delete(target);
         copyTree(out, target, p -> true);
-        Files.writeString(target.resolve(MARKER), "made by the OpenWig Agent\n");
-        AgentPanels.LOG.log("installed generated mod " + modId + " into " + target);
+        Files.writeString(target.resolve(MARKER), "made with OpenWig's mod tools\n");
+        Bml.mod("openwig").log("installed generated mod " + modId + " into " + target);
         return "installed " + modId + " into " + target
                 + ". It loads the next time Bitwig starts through Patchbay (tick it in Patchbay's Mods list if it is not ticked).";
     }

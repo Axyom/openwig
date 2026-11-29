@@ -1,11 +1,10 @@
-package io.github.axyom.openwigagent;
+package io.github.axyom.openwig;
 
-import io.github.axyom.openwig.McpServer;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** The mod_* tools, added to the OpenWig Bridge's MCP server in Bitwig's JVM, so every MCP client gets them. */
+/** The mod_* tools (write, build and install a Patchbay mod), added to the MCP server, so every MCP client gets them. */
 final class ModTools {
     private ModTools() {}
 

@@ -5,7 +5,7 @@ import bml.api.Bml;
 import bml.api.Hook;
 import com.bitwig.flt.app.BitwigStudioMain; // Bitwig's application entry point
 
-/** OpenWig's only hook: start the bridge server when Bitwig starts. */
+/** OpenWig's only hook: start the bridge and the MCP server (with the mod_* tools) when Bitwig starts. */
 public final class OpenwigHooks {
     private static final Bml.Mod MOD = Bml.mod("openwig");
 
@@ -19,6 +19,11 @@ public final class OpenwigHooks {
             MOD.log("bridge starting on 127.0.0.1:" + Bootstrap.port());
         } catch (Throwable t) {
             MOD.log("bridge failed to start", t);
+        }
+        try {
+            ModTools.register(new ModBuilder(MOD.resource("workspace"), MOD.resource("ecj")));
+        } catch (Throwable t) {
+            MOD.log("mod tools unavailable", t);
         }
         try {
             McpServer.start();

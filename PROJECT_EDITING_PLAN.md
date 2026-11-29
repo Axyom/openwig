@@ -1,7 +1,12 @@
 > **History of the old design.** This plan belongs to the Python SDK and Java bridge
 > (Bitwig 6.1.5), which ended at tag `python-sdk-final`. The files it names (`src/`,
 > `java_bridge/`, `tests/`) are no longer in this branch; openwig is now the Patchbay
-> mods in `mods/`. Kept for reference only.
+> mod in `mods/openwig` (bridge, MCP server and mod tools). Kept for reference only.
+>
+> **2026-11-29:** the in-Bitwig agent panel (`openwig-agent`, mentioned below) was dropped
+> (owner: an MCP client's own chat is better). Its `mod_*` MCP tools moved into the
+> `openwig` mod. The Python docs site (`docs/`, `mkdocs.yml`) was removed: no Python
+> scripting any more.
 
 # Full project editing: active goal and agent handoff
 
@@ -143,6 +148,11 @@ Baseline implementation commits (use `git log` for subsequent increments):
 - Agent mod-builder spike (2026-11-26): `mod_write_file`/`mod_build`/`mod_install` in the agent relay; ECJ + Patchbay kit +
   preparer all run on Bitwig's own Java (command line verified, PREPARE_OK). Not yet live in Bitwig: Bitwig hung on exit
   from an agent-mod shutdown crash (fixed in ec6374f, not yet loaded).
+
+- MCP only (2026-11-29, branch `mcp-only`): `mods/openwig-agent` removed. `ModTools`/`ModBuilder`
+  now live in `mods/openwig` and register on its MCP server at startup; the mod ships ECJ as its
+  `ecj` resource and keeps generated mods in its `workspace` resource. Offline check: `PREPARE_OK`
+  (Bitwig 6.1.7, 1 hook). Not yet run live in Bitwig.
 
 ## Previous checkpoint: editable reconstruction from reader dumps (2026-10-21)
 

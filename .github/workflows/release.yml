@@ -1,7 +1,7 @@
 name: release
 
 # Publishes the "moved" placeholder in pypi-moved/ to PyPI. Mod releases use tags v*
-# and a GitHub release with one ZIP per mod; they never publish to PyPI.
+# and a GitHub release with the mod's ZIP; they never publish to PyPI.
 # Keep this filename and the pypi environment: PyPI trusted publishing is bound to them.
 on:
   push:

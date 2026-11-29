@@ -5,11 +5,22 @@
     "name": "Project: OpenWig Bridge",
     "version": "0.2.0",
     "author": "Axyom",
-    "description": "Starts OpenWig's local JSON-RPC bridge (127.0.0.1:7778) and MCP server (http://127.0.0.1:7779/mcp) so agents can read and edit the open project: tracks, devices, modulators, clips, automation and transport, each edit as one undo step."
+    "description": "Starts OpenWig's local JSON-RPC bridge (127.0.0.1:7778) and MCP server (http://127.0.0.1:7779/mcp) so Claude, ChatGPT or any MCP client can read and edit the open project: tracks, devices, modulators, clips, automation and transport, each edit as one undo step. Its mod_* tools also let the client write, build and install Patchbay mods."
   },
   "built_against": {
     "bitwig_version": "6.1.7",
     "platform": "windows",
     "architecture": "x64"
+  },
+  "resources": {
+    "workspace": {
+      "kind": "directory",
+      "path": "workspace",
+      "persistence": "preserve"
+    },
+    "ecj": {
+      "kind": "file",
+      "path": "tools/ecj-3.44.0.jar"
+    }
   }
 }
