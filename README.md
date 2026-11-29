@@ -76,5 +76,4 @@ Needs JDK 25, Patchbay's mod kit, and a compile jar made from your own Bitwig 6.
 ## The old Python SDK
 
 openwig used to be a Python library for composing Bitwig songs. It ended at PyPI
-`openwig==0.1.3`; its last source state is the git tag
-[`python-sdk-final`](https://github.com/Axyom/openwig/tree/python-sdk-final).
+`openwig==0.1.3`, which is still installable from PyPI.

@@ -3,7 +3,7 @@
 Starts OpenWig's in-process JSON-RPC server on `127.0.0.1:7778` when Bitwig
 starts, so agents (through the MCP server below) can read and edit the open
 project. Port of the ASM-patched jar in the old `java_bridge/` folder (Bitwig
-6.1.5, removed from this branch; last at tag `python-sdk-final`) to a
+6.1.5, removed from the repo) to a
 Patchbay (BML) mod for Bitwig **6.1.7 on Windows x64 only**: it is built
 against 6.1.7's names and no map pack translates from that build.
 
