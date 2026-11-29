@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import bml.api.Bml;
@@ -324,7 +325,12 @@ final class ModBuilder {
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static String run(String step, List<String> cmd) throws IOException, InterruptedException {
-        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        // Bitwig was started with Patchbay's JVMTI agent (JAVA_TOOL_OPTIONS) and its BITWIG_*/BML_* settings: keep the
+        // build's own Java processes (ECJ, the mod kit, the preparer) free of them.
+        pb.environment().keySet().removeIf(k -> k.equalsIgnoreCase("JAVA_TOOL_OPTIONS") || k.equalsIgnoreCase("JDK_JAVA_OPTIONS")
+                || k.toUpperCase(Locale.ROOT).startsWith("BITWIG_") || k.toUpperCase(Locale.ROOT).startsWith("BML_"));
+        Process p = pb.start();
         String output;
         try (var in = p.getInputStream()) { output = new String(in.readAllBytes(), StandardCharsets.UTF_8); }
         if (!p.waitFor(10, TimeUnit.MINUTES)) { p.destroy(); throw new IllegalStateException(step + " timed out"); }

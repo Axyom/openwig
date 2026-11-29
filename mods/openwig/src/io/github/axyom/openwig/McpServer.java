@@ -28,6 +28,7 @@ import org.json.JSONObject;
 public final class McpServer {
     static final String PATH = "/mcp";
     static final List<String> PROTOCOLS = List.of("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05");
+    static final String VERSION = "0.2.0"; // keep equal to mod.version in mods/openwig/mod.json
     private static final int MAX_BODY = 4 * 1024 * 1024;
     private static final JSONArray BUILT_IN = builtInTools();
     private static final Object BRIDGE = new Object(); // bridge tools run one at a time, as before
@@ -132,10 +133,12 @@ public final class McpServer {
                     yield result(id, new JSONObject()
                             .put("protocolVersion", version)
                             .put("capabilities", new JSONObject().put("tools", new JSONObject()))
-                            .put("serverInfo", new JSONObject().put("name", "openwig").put("version", "0.1.0-dev.1"))
+                            .put("serverInfo", new JSONObject().put("name", "openwig").put("version", VERSION))
                             .put("instructions", "Controls the open Bitwig Studio project through OpenWig's bridge. "
                                     + "Call bitwig_methods first to see what can be done, then bitwig_call with a method and its params. "
-                                    + "Edits apply to the selected project immediately, each as one undo step in Bitwig."));
+                                    + "Edits apply to the selected project immediately, each as one undo step in Bitwig."
+                                    + (EXTRA.containsKey("mod_docs")
+                                        ? " The mod_* tools write, build and install Patchbay mods; start with mod_docs." : "")));
                 }
                 case "ping" -> result(id, new JSONObject());
                 case "tools/list" -> result(id, new JSONObject().put("tools", tools()));
