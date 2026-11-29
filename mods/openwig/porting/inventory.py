@@ -7,7 +7,7 @@
    getMethod/getDeclaredMethod/getField/getDeclaredField/forName and to the
    modelGet/modelGetOrNull/invokeModelSetter helpers.
 
-java_bridge/ was removed from the repo: check out tag python-sdk-final to rerun this.
+java_bridge/ was removed from the repo, so this can no longer be rerun.
 """
 import re, subprocess, sys, json
 from collections import defaultdict

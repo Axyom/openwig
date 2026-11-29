@@ -29,7 +29,7 @@ lets Claude, ChatGPT or any MCP client see and edit the open Bitwig Studio proje
   Matcher output, lookups, name tables); keep them for the next Bitwig version.
 
 Targets Bitwig **6.1.7, Windows x64 only**, Patchbay 0.36.0-dev.17. The old Python SDK
-and Java bridge ended at tag `python-sdk-final` (PyPI 0.1.3); there is no Python
+and Java bridge ended at PyPI 0.1.3; there is no Python
 scripting API any more. `PROJECT_EDITING_PLAN.md` is history of that design, not current work.
 
 ## Commands

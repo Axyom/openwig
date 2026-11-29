@@ -1,5 +1,5 @@
 > **History of the old design.** This plan belongs to the Python SDK and Java bridge
-> (Bitwig 6.1.5), which ended at tag `python-sdk-final`. The files it names (`src/`,
+> (Bitwig 6.1.5), which ended at PyPI 0.1.3. The files it names (`src/`,
 > `java_bridge/`, `tests/`) are no longer in this branch; openwig is now the Patchbay
 > mod in `mods/openwig` (bridge, MCP server and mod tools). Kept for reference only.
 >
