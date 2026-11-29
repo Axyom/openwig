@@ -10,12 +10,21 @@ lets Claude, ChatGPT or any MCP client see and edit the open Bitwig Studio proje
 - `mods/openwig/`: mod id `openwig`. In-process JSON-RPC bridge on `127.0.0.1:7778` plus
   an MCP server on `http://127.0.0.1:7779/mcp` (`McpServer.java`, Streamable HTTP, JSON
   responses, local only). Edits run on Bitwig's event queue, one undo step each.
+- Access: both servers require the token from `OpenwigAuth.java` (`auth` preserved
+  resource, `%LOCALAPPDATA%\BML\mods\openwig\auth\token.txt`, never logged). MCP takes
+  `Authorization: Bearer <token>` (or `?token=`) and checks `Host`/`Origin` against its own
+  address; 7778 wants `{"method":"auth","params":{"token":...}}` as the first frame within
+  5 s and drops clients idle for 30 s. Live tests read the token from that file.
 - Mod tools on the same MCP server: `ModTools.java` registers `mod_docs`,
   `mod_write_file`, `mod_read_file`, `mod_build` and `mod_install` (`McpServer.addTool`);
   `ModBuilder.java` builds and installs mods with Bitwig's own Java, a bundled ECJ
   (`package/tools/ecj-3.44.0.jar`, EPL-2.0, keep its NOTICE and about file), Patchbay's
   kit, and Patchbay's preparer on a private loader copy. Their files live in the mod's
-  `workspace` resource (a preserved data folder).
+  `workspace` resource (a preserved data folder). They are off by default: the
+  `mod_tools` setting (`MOD.settings()`), shown as a checkbox in Bitwig's Settings (Mods
+  page) through `OpenwigSettings.java` and Framework: Settings, which the mod therefore
+  requires; with Bitwig closed, `mod_tools=true` in
+  `%LOCALAPPDATA%\BML\mods\openwig\settings.properties` does the same.
 - `porting/` holds the tools that ported the old 6.1.5 bridge to 6.1.7 names (FabricMC
   Matcher output, lookups, name tables); keep them for the next Bitwig version.
 

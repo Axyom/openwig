@@ -2,13 +2,14 @@
 
 Starts OpenWig's in-process JSON-RPC server on `127.0.0.1:7778` when Bitwig
 starts, so agents (through the MCP server below) can read and edit the open
-project. Port of the ASM-patched jar in `java_bridge/` (Bitwig 6.1.5, at tag
-`python-sdk-final`) to a
+project. Port of the ASM-patched jar in the old `java_bridge/` folder (Bitwig
+6.1.5, removed from this branch; last at tag `python-sdk-final`) to a
 Patchbay (BML) mod for Bitwig **6.1.7 on Windows x64 only**: it is built
 against 6.1.7's names and no map pack translates from that build.
 
 Status: builds, passes Patchbay's offline check (`PREPARE_OK`, Bitwig 6.1.7,
-1 hook, 10 opened members) and runs in Bitwig 6.1.7 launched through Patchbay
+1 hook, 10 opened members; it requires `preferences-composition-framework`,
+which the check prepares with it) and runs in Bitwig 6.1.7 launched through Patchbay
 (2026-11-26, see "Live check").
 
 ## MCP server
@@ -27,21 +28,82 @@ Handwritten on the JDK's HTTP server and Bitwig's own org.json: the official
 MCP Java SDK needs Reactor and its own Jackson version, while Bitwig already
 ships another Jackson on the same class path.
 
-Connect Claude Code:
-
-```
-claude mcp add --transport http openwig http://127.0.0.1:7779/mcp
-```
-
-Claude Desktop: Settings, Connectors, add a custom connector with the URL
-`http://127.0.0.1:7779/mcp`.
-
 Other mods can add tools to this server from Bitwig's JVM with
 `McpServer.addTool` (compile against this mod's `helper.jar`).
 
-## Mod tools
+## Access token
 
-The MCP server also has tools to make Patchbay mods:
+Both servers require a token. At its first start the mod writes 256 random bits
+(`SecureRandom`, base64url) to `%LOCALAPPDATA%\BML\mods\openwig\auth\token.txt`
+(the `auth` resource, a preserved data folder, so the token stays the same across
+restarts and updates; the file's ACL grants only your user). Bitwig's log names
+the file, never the token. Delete the file and restart Bitwig for a new token.
+
+Read it in PowerShell:
+
+```powershell
+$t = (Get-Content "$env:LOCALAPPDATA\BML\mods\openwig\auth\token.txt").Trim()
+```
+
+- **MCP (7779)**: `Authorization: Bearer <token>` on every request. A client that
+  can only take a URL may use `http://127.0.0.1:7779/mcp?token=<token>`
+  instead; that puts the secret in the URL, which clients store and may log or
+  show, so use the header whenever the client can send one.
+- **JSON-RPC (7778)**: the first frame must be
+  `{"jsonrpc":"2.0","id":1,"method":"auth","params":{"token":"<token>"}}`,
+  sent within 5 s. The reply is `{"result":{"authenticated":true}}`, then the
+  `connected` notification. Anything else gets error `-32001` and the
+  connection is closed. The bridge serves one client at a time and drops a
+  client that is silent for 30 s, so an idle connection can't hold the port.
+
+### Connecting each client
+
+Claude Code (`--header`, stored in `~/.claude.json`):
+
+```powershell
+claude mcp add -s user --transport http openwig http://127.0.0.1:7779/mcp --header "Authorization: Bearer $t"
+```
+
+Codex (reads the token from an environment variable):
+
+```powershell
+setx OPENWIG_TOKEN $t      # then open a new terminal
+codex mcp add openwig --url http://127.0.0.1:7779/mcp --bearer-token-env-var OPENWIG_TOKEN
+```
+
+Claude Desktop: custom connectors (Settings, Connectors) are reached from
+Anthropic's servers, not from your computer, so they can't see `127.0.0.1`. Use
+a local server entry in `claude_desktop_config.json` with
+[`mcp-remote`](https://www.npmjs.com/package/mcp-remote) (needs Node.js), which
+passes the header:
+
+```json
+{
+  "mcpServers": {
+    "openwig": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://127.0.0.1:7779/mcp", "--header", "Authorization:${OPENWIG_AUTH}"],
+      "env": { "OPENWIG_AUTH": "Bearer <token>" }
+    }
+  }
+}
+```
+
+ChatGPT: developer-mode connectors are also reached from OpenAI's servers, need
+a public HTTPS URL and offer only OAuth or no authentication. openwig serves only
+`127.0.0.1` and refuses other `Host` names, so ChatGPT on the web can't connect;
+use Codex, or any local MCP client that can send a header.
+
+## Mod tools (off by default)
+
+The MCP server can also offer tools to make Patchbay mods. They let a client
+write Java that runs inside Bitwig at its next start, so they are off until you
+turn them on: in Bitwig, **Settings, Mods, OpenWig Bridge, Mod tools** (through
+Patchbay's Framework: Settings, which this mod requires). The change applies at
+once; reconnect the client or let it reload its tool list. With Bitwig closed you
+can instead add `mod_tools=true` to
+`%LOCALAPPDATA%\BML\mods\openwig\settings.properties`. While off, the tools
+are not in `tools/list` and calls to them are refused.
 
 | tool | does |
 |---|---|
@@ -58,11 +120,28 @@ runtime a running Bitwig uses is never touched. Sources, builds and the compile
 jar (made once from your own `bitwig.jar`, never shipped) are kept in the mod's
 `workspace` data folder (`%LOCALAPPDATA%\BML\mods\openwig\workspace`). Only mods
 the tools made (marked `.openwig-generated`) can be replaced, never `openwig`
-or another installed mod. Set `OPENWIG_PATCHBAY_ROOT` if the Patchbay install
+or another installed mod; mod ids, including those in `requires`, must match
+`^[a-z][a-z0-9-]{1,40}$`. Set `OPENWIG_PATCHBAY_ROOT` if the Patchbay install
 is not found next to the loaded `helper.jar`.
 
-Verified from the command line before the move into this mod (2026-11-26); not
-yet run inside Bitwig from this mod.
+## Security model
+
+- Both servers listen on `127.0.0.1` only and require the token above, compared
+  in constant time; without the token file loaded they refuse every client.
+- MCP accepts only `Host: 127.0.0.1:<port>` or `localhost:<port>` (DNS
+  rebinding) and, from browsers, only the `Origin` `http://127.0.0.1:<port>` or
+  `http://localhost:<port>` (other sites, other localhost ports and `null` get 403).
+- Anyone with the token can do what the bridge does: edit and save projects,
+  write files where bridge methods take a path, and call `debug.*` methods. Keep
+  the token like a password. The mod tools, which add code that runs inside
+  Bitwig, need the separate opt-in above.
+
+Checked live on 2026-11-29 (Bitwig 6.1.7 through Patchbay, scratch project):
+no or wrong token gives 401 on 7779 and an error plus close on 7778; the right
+token initializes, lists tools, reads and edits; foreign `Host` and `Origin`
+(including other localhost ports and `null`) get 403; mod tools are absent until
+`mod_tools=true`; a `requires` id `../..` is refused; an idle 7778 client is
+dropped after 5 s (before auth) or 30 s (after), and the next client is served.
 
 ## What the patched jar changed (bml-modkit jar-diff, 6.1.5 stock vs patched)
 
