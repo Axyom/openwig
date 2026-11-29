@@ -36,6 +36,34 @@ claude mcp add --transport http openwig http://127.0.0.1:7779/mcp
 Claude Desktop: Settings, Connectors, add a custom connector with the URL
 `http://127.0.0.1:7779/mcp`.
 
+Other mods can add tools to this server from Bitwig's JVM with
+`McpServer.addTool` (compile against this mod's `helper.jar`).
+
+## Mod tools
+
+The MCP server also has tools to make Patchbay mods:
+
+| tool | does |
+|---|---|
+| `mod_docs` | reads Patchbay's modder guide (`docs/sdk/*.md` in the Patchbay install) |
+| `mod_write_file` | writes a file of a mod being made (`mod.json`, `src/...`, `README.md`, `package/...`) |
+| `mod_read_file` | reads one of those files, or lists them |
+| `mod_build` | compiles the mod and runs Patchbay's offline check; returns `PREPARE_OK` or the errors |
+| `mod_install` | copies the built mod into Patchbay's `mods` folder; it loads when Bitwig restarts |
+
+They use only Bitwig's own Java: a bundled Eclipse compiler (ECJ 3.44.0, EPL-2.0,
+the `ecj` resource, `package/tools/`; Bitwig's Java has no `javac`), Patchbay's
+mod kit, and Patchbay's preparer run on a private copy of its loader, so the
+runtime a running Bitwig uses is never touched. Sources, builds and the compile
+jar (made once from your own `bitwig.jar`, never shipped) are kept in the mod's
+`workspace` data folder (`%LOCALAPPDATA%\BML\mods\openwig\workspace`). Only mods
+the tools made (marked `.openwig-generated`) can be replaced, never `openwig`
+or another installed mod. Set `OPENWIG_PATCHBAY_ROOT` if the Patchbay install
+is not found next to the loaded `helper.jar`.
+
+Verified from the command line before the move into this mod (2026-11-26); not
+yet run inside Bitwig from this mod.
+
 ## What the patched jar changed (bml-modkit jar-diff, 6.1.5 stock vs patched)
 
 ```
