@@ -48,7 +48,7 @@ public final class AgentPanels implements PanelProvider {
         } catch (RuntimeException failure) {
             LOG.log("mod builder unavailable", failure);
         }
-        ui(() -> add("Type in the box above, then Enter or Send. Drag over text to select it, Ctrl+C copies."));
+        ui(() -> add("Type in the box below, then Enter or Send. Drag over text to select it, Ctrl+C copies."));
     }
 
     // ---- transcript (UI thread) -------------------------------------------------------------------------------
@@ -121,9 +121,9 @@ public final class AgentPanels implements PanelProvider {
         box.Gef(FreeSize.exactly(52)); // its height: a few lines (it would otherwise share the spare height)
 
         dXL column = dXL.unz(3); // a vertical group with room for three widgets
+        column.beI(TranscriptView.create(TRANSCRIPT), 1f); // the transcript takes the rest of the height
         column.IvP(box);
         column.IvP(buttons);
-        column.beI(TranscriptView.create(TRANSCRIPT), 1f); // the transcript takes the rest of the height
         return column;
     }
 
