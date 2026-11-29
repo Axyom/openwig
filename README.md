@@ -1,8 +1,13 @@
 # openwig
 
-**Bitwig Studio mods that let Claude, ChatGPT or any MCP client see and edit your open project.**
+**Give Claude, ChatGPT or any MCP client real access to Bitwig Studio, far beyond the official controller API.**
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/Axyom/openwig/blob/master/LICENSE)
+
+Other Bitwig MCP servers go through Bitwig's controller API (or MIDI, or project files), so
+they only reach what a hardware controller can: transport, mixer, a page of device knobs.
+openwig runs inside Bitwig as a mod and works on the project itself, the way Bitwig's own
+editors do. And it can change Bitwig: the client can write and install new mods.
 
 openwig is a mod for the Patchbay mod loader (`mods/openwig`). Inside Bitwig it starts:
 
