@@ -1,12 +1,29 @@
 package io.github.axyom.openwig;
 
+import bml.api.Bml;
+import bml.api.Settings;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** The mod_* tools (write, build and install a Patchbay mod), added to the MCP server, so every MCP client gets them. */
+/**
+ * The mod_* tools (write, build and install a Patchbay mod), added to the MCP server. Off by default: they let a
+ * client run code it wrote inside Bitwig at the next start. Turned on with the "Mod tools" checkbox in Bitwig's
+ * Settings (Mods page, OpenWig Bridge), stored as {@code mod_tools=true} in the mod's settings.properties. While
+ * off they are left out of tools/list and refuse calls.
+ */
 final class ModTools {
+    static final String SETTING = "mod_tools";
+    private static final Settings STORE = Bml.mod("openwig").settings();
+
     private ModTools() {}
+
+    static boolean enabled() { return STORE.getBoolean(SETTING, false); }
+
+    static void setEnabled(boolean on) {
+        STORE.putBoolean(SETTING, on);
+        Bml.mod("openwig").log("mod tools " + (on ? "turned on" : "turned off"));
+    }
 
     /** A mod tool's body: the call's arguments to the text it returns; an exception becomes an error result. */
     private interface Body { String run(JSONObject args) throws Exception; }
@@ -38,7 +55,7 @@ final class ModTools {
             } catch (Exception failure) {
                 return McpServer.text(String.valueOf(failure.getMessage() == null ? failure : failure.getMessage()), true);
             }
-        });
+        }, ModTools::enabled);
     }
 
     private static JSONObject props() { return new JSONObject(); }

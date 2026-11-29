@@ -137,6 +137,9 @@ final class ModBuilder {
 
     private Path outDir(String modId) { return data.resolve("out").resolve(modId); }
 
+    /** Written when the offline check passes; mod_build deletes it with the rest of the build folder first. */
+    private Path passed(String modId) { return data.resolve("build").resolve(modId).resolve("PREPARE_OK"); }
+
     private static Path inside(Path root, String path) {
         Path file = root.resolve(path == null ? "" : path).normalize();
         if (!file.startsWith(root)) throw new IllegalArgumentException("path must stay inside the mod's folder");
@@ -190,10 +193,14 @@ final class ModBuilder {
         return check(modId, out, finished);
     }
 
-    /** The ids in a manifest's requires list. */
+    /** The ids in a manifest's requires list; each must be a plain mod id (it becomes a folder name under Patchbay's mods). */
     private static List<String> requiredIds(JSONObject manifest) {
         List<String> ids = new ArrayList<>();
-        for (Object r : array(manifest, "requires")) ids.add(((JSONObject) r).getString("id"));
+        for (Object r : array(manifest, "requires")) {
+            String id = r instanceof JSONObject entry ? entry.optString("id", "") : "";
+            if (!ID.matcher(id).matches()) throw new IllegalArgumentException("requires: invalid mod id '" + id + "'");
+            ids.add(id);
+        }
         return ids;
     }
 
@@ -240,6 +247,7 @@ final class ModBuilder {
                 "--mods-root", mods.toString()));
         String ok = log.lines().filter(l -> l.startsWith("PREPARE_OK")).findFirst().orElse(null);
         if (ok == null) throw new IllegalStateException("offline check failed:\n" + tail(log, 25));
+        Files.writeString(passed(modId), ok + "\n"); // mod_install installs only a build that passed
         return "built " + modId + ": " + ok + "\nCall mod_install to install it; it loads the next time Bitwig starts.";
     }
 
@@ -248,7 +256,8 @@ final class ModBuilder {
     String install(String modId) throws IOException {
         workspace(modId); // validates the id and that it is ours to replace
         Path out = outDir(modId);
-        if (!Files.exists(out.resolve("mod.json"))) throw new IllegalStateException("build " + modId + " first (mod_build)");
+        if (!Files.exists(out.resolve("mod.json")) || !Files.exists(passed(modId)))
+            throw new IllegalStateException("build " + modId + " first (mod_build must end with PREPARE_OK)");
         Path target = installed.resolve(modId);
         delete(target);
         copyTree(out, target, p -> true);
@@ -301,12 +310,10 @@ final class ModBuilder {
         JSONArray hookClasses = hooks.optJSONArray("hook_classes");
         if (hookClasses != null && !hookClasses.isEmpty())
             manifest.put("helper", new JSONObject().put("jar", "helper.jar").put("class", hookClasses.getString(0)));
-        if (!targets.isEmpty() || !outHooks.isEmpty()) {
-            JSONObject t = new JSONObject();
-            targets.forEach(t::put);
-            manifest.put("targets", t);
-            manifest.put("hooks", outHooks);
-        }
+        JSONObject t = new JSONObject(); // always present, as in build.py: the preparer needs a targets object
+        targets.forEach(t::put);
+        manifest.put("targets", t);
+        manifest.put("hooks", outHooks);
         if (!fields.isEmpty()) manifest.put("fields", fields);
         if (!opens.isEmpty()) manifest.put("opens", new JSONArray(opens));
         return manifest;

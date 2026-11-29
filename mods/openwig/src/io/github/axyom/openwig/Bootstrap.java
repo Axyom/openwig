@@ -20,6 +20,9 @@ public final class Bootstrap {
     // Keep the prototype separate from the existing controller until parity is proven.
     private static final int PORT = Integer.getInteger("openwig.bridge.port", 7778);
     private static final int MAX_MESSAGE = 1024 * 1024;
+    // One client at a time: a client that sends nothing is dropped, so it can't hold the port for others.
+    private static final int AUTH_TIMEOUT_MS = 5_000;  // to send the auth frame after connecting
+    private static final int IDLE_TIMEOUT_MS = 30_000; // between requests once authenticated
     private static final AtomicBoolean STARTED = new AtomicBoolean();
 
     private Bootstrap() {}
@@ -52,31 +55,59 @@ public final class Bootstrap {
         }
     }
 
+    /**
+     * Frames are a 4-byte big-endian length and a JSON-RPC request; replies are newline-delimited JSON. The first
+     * frame must be {@code {"jsonrpc":"2.0","id":..,"method":"auth","params":{"token":"<token>"}}} within 5 s;
+     * anything else gets an error and the connection is closed. After it, the "connected" notification and requests.
+     */
     private static void handle(Socket client) throws Exception {
+        client.setSoTimeout(AUTH_TIMEOUT_MS);
         DataInputStream input = new DataInputStream(new BufferedInputStream(client.getInputStream()));
         BufferedWriter output = new BufferedWriter(new OutputStreamWriter(
                 client.getOutputStream(), StandardCharsets.UTF_8));
+        JSONObject first = readFrame(input, 4096); // the auth frame is small
+        if (first == null) {
+            return;
+        }
+        JSONObject params = first.optJSONObject("params");
+        if (!first.optString("method").equals("auth") || params == null || !OpenwigAuth.matches(params.optString("token", null))) {
+            send(output, new JSONObject().put("jsonrpc", "2.0").put("id", first.opt("id") == null ? JSONObject.NULL : first.opt("id"))
+                    .put("error", new JSONObject().put("code", -32001)
+                            .put("message", "unauthorized: the first frame must be method auth with params.token")));
+            return;
+        }
+        send(output, new JSONObject().put("jsonrpc", "2.0").put("id", first.opt("id"))
+                .put("result", new JSONObject().put("authenticated", true)));
+        client.setSoTimeout(IDLE_TIMEOUT_MS);
         send(output, new JSONObject().put("jsonrpc", "2.0").put("method", "connected")
                 .put("params", new JSONObject().put("bridge", "java")
                         .put("host_version", "6.1.7")));
         while (true) {
-            int length;
-            try {
-                length = input.readInt();
-            } catch (java.io.EOFException end) {
+            JSONObject request = readFrame(input, MAX_MESSAGE);
+            if (request == null) {
                 return;
             }
-            if (length <= 0 || length > MAX_MESSAGE) {
-                return;
-            }
-            byte[] body = new byte[length];
-            input.readFully(body);
-            JSONObject request = new JSONObject(new String(body, StandardCharsets.UTF_8));
             if (!request.has("id")) {
                 continue;
             }
             send(output, respond(request));
         }
+    }
+
+    /** The next frame's JSON object; null at end of stream or for an invalid length. Throws on a read timeout. */
+    private static JSONObject readFrame(DataInputStream input, int max) throws java.io.IOException {
+        int length;
+        try {
+            length = input.readInt();
+        } catch (java.io.EOFException end) {
+            return null;
+        }
+        if (length <= 0 || length > max) {
+            return null;
+        }
+        byte[] body = new byte[length];
+        input.readFully(body);
+        return new JSONObject(new String(body, StandardCharsets.UTF_8));
     }
 
     /** Runs one bridge request (JSON-RPC 2.0 object with an id) and returns its response; shared by port 7778 and MCP. */
